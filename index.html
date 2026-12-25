@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Road to MyIT · Blog</title>
+  <meta name="description" content="Blog del meu projecte i itinerari d'aprenentatge durant el curs.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#/" class="brand">
+        <span class="brand-title">Road to MyIT</span>
+        <span class="brand-sub">Diari del meu projecte</span>
+      </a>
+      <nav class="nav">
+        <a href="#/">Entrades</a>
+        <a href="#/new" class="btn btn-primary btn-small">+ Nova entrada</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container" id="app">
+    <p class="loading">Carregant…</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>© <span id="year"></span> Road to MyIT</span>
+      <span class="footer-tools">
+        <button type="button" id="export-btn" class="link-btn">Exportar entrades</button>
+        <label class="link-btn" for="import-input">Importar entrades</label>
+        <input type="file" id="import-input" accept="application/json" hidden>
+      </span>
+    </div>
+  </footer>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
