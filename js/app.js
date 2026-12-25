@@ -1,184 +1,100 @@
 /* Road to MyIT · blog
- * Web estàtica sense backend. Les entrades es guarden al localStorage del navegador.
- * Per tenir-les al repositori, fes servir "Exportar entrades" i guarda el fitxer
- * com a posts.json. "Importar" les carrega de nou en qualsevol navegador.
+ *
+ * Dues pàgines, una sola app:
+ *  - index.html (mode "reader"): mostra les entrades publicades de posts.json.
+ *  - admin.html (mode "admin"): crea, edita i esborra entrades sobre una còpia de treball
+ *    guardada al navegador. Per publicar-les, exporta posts.json i puja'l al repositori.
+ *
+ * admin.html no té protecció pròpia: cal protegir-la al servidor (per exemple amb
+ * auth_basic de nginx). Des del navegador no es pot amagar res de forma segura.
  */
 
-const STORAGE_KEY = 'roadtomyit-posts';
+const DRAFTS_KEY = 'roadtomyit-drafts';
+const PUBLISHED_URL = 'posts.json';
+
+const IS_ADMIN = document.body.dataset.mode === 'admin';
 const app = document.getElementById('app');
 
 const state = {
-  posts: [],
+  published: [],     // contingut públic (posts.json)
+  drafts: [],        // còpia de treball de l'administrador (localStorage)
+  loadError: false,
   search: '',
   activeTag: null,
 };
 
-/* ---------- Utilitats ---------- */
+/* ---------- Dades ---------- */
 
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+const clone = (value) => JSON.parse(JSON.stringify(value));
 
-function newId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
+/* Representació estable per comparar dos conjunts d'entrades. */
+const canonical = (posts) =>
+  JSON.stringify([...posts].sort((a, b) => (a.id < b.id ? -1 : 1)));
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function formatDate(iso) {
-  const d = new Date(iso + 'T00:00:00');
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('ca-ES', { day: 'numeric', month: 'long', year: 'numeric' });
-}
-
-function parseTags(text) {
-  return text
-    .split(',')
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean)
-    .filter((t, i, arr) => arr.indexOf(t) === i);
-}
-
-function sortPosts(posts) {
-  return [...posts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-}
-
-/* ---------- Markdown lleuger ---------- */
-
-function inlineMarkdown(text) {
-  return text
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-}
-
-/* Converteix un subconjunt de Markdown a HTML. Tot el text s'escapa abans. */
-function renderMarkdown(src) {
-  const lines = escapeHtml(src).split('\n');
-  let html = '';
-  let paragraph = [];
-  let inList = false;
-  let inCode = false;
-
-  const flushParagraph = () => {
-    if (paragraph.length) {
-      html += `<p>${inlineMarkdown(paragraph.join(' '))}</p>`;
-      paragraph = [];
-    }
-  };
-  const closeList = () => {
-    if (inList) { html += '</ul>'; inList = false; }
-  };
-
-  for (const line of lines) {
-    if (line.trim().startsWith('```')) {
-      flushParagraph();
-      closeList();
-      html += inCode ? '</code></pre>' : '<pre><code>';
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
-      html += line + '\n';
-      continue;
-    }
-
-    const heading = line.match(/^(#{1,3})\s+(.*)$/);
-    const item = line.match(/^\s*[-*]\s+(.*)$/);
-
-    if (heading) {
-      flushParagraph();
-      closeList();
-      const level = heading[1].length + 1; // # → h2 (h1 és el títol de l'entrada)
-      html += `<h${level}>${inlineMarkdown(heading[2])}</h${level}>`;
-    } else if (item) {
-      flushParagraph();
-      if (!inList) { html += '<ul>'; inList = true; }
-      html += `<li>${inlineMarkdown(item[1])}</li>`;
-    } else if (line.trim() === '') {
-      flushParagraph();
-      closeList();
-    } else {
-      closeList();
-      paragraph.push(line.trim());
-    }
-  }
-
-  flushParagraph();
-  closeList();
-  if (inCode) html += '</code></pre>';
-  return html;
-}
-
-/* ---------- Emmagatzematge ---------- */
-
-function loadPosts() {
+async function loadPublished() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    const res = await fetch(PUBLISHED_URL, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!Array.isArray(data)) throw new Error('format');
+    state.published = data;
   } catch {
-    return null;
+    state.published = [];
+    state.loadError = true;
   }
 }
 
-function savePosts() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.posts));
-}
-
-function welcomePost() {
-  return {
-    id: 'benvinguda',
-    title: 'Benvinguts al meu diari',
-    date: todayIso(),
-    tags: ['general'],
-    summary: 'Aquí aniré explicant el projecte, els dubtes i els aprenentatges del curs.',
-    content:
-`Aquest blog és el diari del meu projecte durant el curs. Hi penjaré cada avenç, els problemes que vagi trobant i com els resolc.
-
-## Com funciona
-
-- Crea una entrada amb el botó **+ Nova entrada**.
-- Escriu en Markdown senzill: \`#\` per a títols, \`-\` per a llistes i blocs de codi amb tres accents.
-- Les entrades es guarden al teu navegador. Fes servir **Exportar entrades** per tenir una còpia en un fitxer JSON.
-
-\`\`\`js
-console.log("Road to MyIT, let's go!");
-\`\`\`
-`,
-  };
-}
-
-function initPosts() {
-  const stored = loadPosts();
-  if (Array.isArray(stored)) {
-    state.posts = stored;
-  } else {
-    state.posts = [welcomePost()];
-    savePosts();
+function loadDrafts() {
+  try {
+    const raw = localStorage.getItem(DRAFTS_KEY);
+    if (raw) {
+      state.drafts = JSON.parse(raw);
+      return;
+    }
+  } catch {
+    /* si el contingut està malmès, es torna a copiar des de posts.json */
   }
+  state.drafts = clone(state.published);
+  saveDrafts();
 }
 
-/* ---------- Vistes ---------- */
+function saveDrafts() {
+  localStorage.setItem(DRAFTS_KEY, JSON.stringify(state.drafts));
+}
+
+function hasUnpublishedChanges() {
+  return canonical(state.drafts) !== canonical(state.published);
+}
+
+function exportJson(posts, filename) {
+  const blob = new Blob([JSON.stringify(sortPosts(posts), null, 2) + '\n'], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function go(hash) {
+  if (location.hash === hash) route();
+  else location.hash = hash;
+}
+
+/* ---------- Lector (index.html) ---------- */
 
 function renderList() {
+  const posts = state.published;
   const query = state.search.trim().toLowerCase();
-  const allTags = [...new Set(state.posts.flatMap((p) => p.tags || []))].sort();
+  const allTags = [...new Set(posts.flatMap((p) => p.tags || []))].sort();
 
-  const filtered = sortPosts(state.posts).filter((p) => {
+  const filtered = sortPosts(posts).filter((p) => {
     const matchesTag = !state.activeTag || (p.tags || []).includes(state.activeTag);
     const haystack = `${p.title} ${p.summary || ''} ${p.content || ''}`.toLowerCase();
     return matchesTag && (!query || haystack.includes(query));
   });
 
+  const isFiltering = Boolean(query || state.activeTag);
   const tagChips = allTags.length
     ? `<div class="tag-filters">
         ${allTags.map((t) => `
@@ -188,23 +104,38 @@ function renderList() {
        </div>`
     : '';
 
-  const cards = filtered.map((p) => `
-    <li class="post-card">
-      <div class="meta"><time datetime="${escapeHtml(p.date)}">${formatDate(p.date)}</time></div>
-      <h2><a href="#/post/${encodeURIComponent(p.id)}">${escapeHtml(p.title)}</a></h2>
-      ${p.summary ? `<p>${escapeHtml(p.summary)}</p>` : ''}
-      ${(p.tags || []).length ? `<div class="tags">${p.tags.map((t) => `<span class="tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+  const cards = filtered.map((p, i) => `
+    <li class="row ${i === 0 && !isFiltering ? 'featured' : ''}">
+      <a class="row-link" href="#/post/${encodeURIComponent(p.id)}">
+        <span class="row-num">${String(i + 1).padStart(2, '0')}</span>
+        <div class="row-main">
+          <h2>${escapeHtml(p.title)}</h2>
+          ${p.summary ? `<p>${escapeHtml(p.summary)}</p>` : ''}
+          ${(p.tags || []).length ? `<div class="tags">${p.tags.map((t) => `<span class="tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="row-side">
+          <time class="row-date" datetime="${escapeHtml(p.date)}">${formatDate(p.date)}</time>
+        </div>
+      </a>
     </li>`).join('');
 
+  const notice = state.loadError
+    ? `<div class="notice">No s'ha pogut carregar <code>posts.json</code>. Si obres el fitxer directament, cal un servidor local (per exemple <code>python3 -m http.server</code>).</div>`
+    : '';
+
   app.innerHTML = `
-    <h1>Entrades</h1>
+    <section class="hero">
+      <p class="eyebrow">Diari de curs · ${posts.length} ${posts.length === 1 ? 'entrada' : 'entrades'}</p>
+      <h1>Apunts, <em>errors</em><br>i avenços.</h1>
+    </section>
+    ${notice}
     <div class="toolbar">
       <input type="search" class="search" id="search" placeholder="Cerca per títol, resum o contingut…" value="${escapeHtml(state.search)}">
       ${tagChips}
     </div>
     ${filtered.length
       ? `<ul class="post-list">${cards}</ul>`
-      : `<div class="empty">${state.posts.length ? 'Cap entrada coincideix amb la cerca.' : 'Encara no hi ha entrades.'}</div>`}
+      : `<div class="empty">${posts.length ? 'Cap entrada coincideix amb la cerca.' : 'Encara no hi ha entrades.'}</div>`}
   `;
 
   document.getElementById('search').addEventListener('input', (e) => {
@@ -225,7 +156,7 @@ function renderList() {
 }
 
 function renderPost(id) {
-  const post = state.posts.find((p) => p.id === id);
+  const post = state.published.find((p) => p.id === id);
   if (!post) {
     app.innerHTML = `<div class="empty">Entrada no trobada. <br><a href="#/">Tornar a la llista</a></div>`;
     return;
@@ -234,22 +165,81 @@ function renderPost(id) {
   app.innerHTML = `
     <a href="#/" class="back-link">← Totes les entrades</a>
     <article class="post">
-      <div class="meta"><time datetime="${escapeHtml(post.date)}">${formatDate(post.date)}</time></div>
+      <div class="meta-line"><time datetime="${escapeHtml(post.date)}">${formatDate(post.date)}</time></div>
       <h1>${escapeHtml(post.title)}</h1>
       ${(post.tags || []).length ? `<div class="tags">${post.tags.map((t) => `<span class="tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
       <div class="post-body">${renderMarkdown(post.content || '')}</div>
-      <div class="post-actions">
-        <a class="btn" href="#/edit/${encodeURIComponent(post.id)}">Editar</a>
-        <button type="button" class="btn btn-danger" id="delete-btn">Eliminar</button>
-      </div>
     </article>
   `;
+}
 
-  document.getElementById('delete-btn').addEventListener('click', () => {
-    if (!confirm(`Vols eliminar l'entrada "${post.title}"?`)) return;
-    state.posts = state.posts.filter((p) => p.id !== post.id);
-    savePosts();
-    location.hash = '#/';
+/* ---------- Administrador (admin.html) ---------- */
+
+function renderAdmin() {
+  const posts = sortPosts(state.drafts);
+  const pending = hasUnpublishedChanges();
+
+  const rows = posts.map((p) => `
+    <li class="admin-row">
+      <time class="admin-date" datetime="${escapeHtml(p.date)}">${formatDate(p.date)}</time>
+      <div class="admin-title">
+        <strong>${escapeHtml(p.title)}</strong>
+        ${(p.tags || []).length ? `<span class="admin-tags">${p.tags.map((t) => `#${escapeHtml(t)}`).join(' ')}</span>` : ''}
+      </div>
+      <div class="admin-actions">
+        <a class="btn btn-small" href="index.html#/post/${encodeURIComponent(p.id)}">Veure</a>
+        <a class="btn btn-small" href="#/edit/${encodeURIComponent(p.id)}">Editar</a>
+        <button type="button" class="btn btn-small btn-danger" data-delete="${escapeHtml(p.id)}">Esborrar</button>
+      </div>
+    </li>`).join('');
+
+  app.innerHTML = `
+    <section class="hero">
+      <p class="eyebrow">Administració · ${state.drafts.length} ${state.drafts.length === 1 ? 'entrada' : 'entrades'}</p>
+      <h1>Gestiona el <em>diari</em>.</h1>
+    </section>
+
+    <div class="status ${pending ? 'status-pending' : 'status-ok'}">
+      ${pending
+        ? 'Hi ha canvis sense publicar. Exporta <code>posts.json</code> i puja\'l al repositori perquè els vegin els lectors.'
+        : 'Tot el contingut coincideix amb el que es publica.'}
+    </div>
+
+    <div class="admin-bar">
+      <a class="btn btn-primary" href="#/new">+ Nova entrada</a>
+      <button type="button" class="btn" id="export-btn">Exportar posts.json</button>
+      <label class="btn" for="import-input">Importar</label>
+      <input type="file" id="import-input" accept="application/json" hidden>
+      <button type="button" class="btn" id="restore-btn">Restablir des de posts.json</button>
+    </div>
+
+    ${posts.length
+      ? `<ul class="admin-list">${rows}</ul>`
+      : `<div class="empty">Encara no hi ha entrades. Crea la primera amb el botó de dalt.</div>`}
+  `;
+
+  document.getElementById('export-btn').addEventListener('click', () => exportJson(state.drafts, 'posts.json'));
+
+  document.getElementById('import-input').addEventListener('change', (e) => {
+    if (e.target.files[0]) importDrafts(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  document.getElementById('restore-btn').addEventListener('click', () => {
+    if (!confirm('Es descartaran els canvis locals i es carregarà el contingut de posts.json. Continuar?')) return;
+    state.drafts = clone(state.published);
+    saveDrafts();
+    renderAdmin();
+  });
+
+  app.querySelectorAll('[data-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const post = state.drafts.find((p) => p.id === btn.dataset.delete);
+      if (!post || !confirm(`Vols esborrar l'entrada "${post.title}"?`)) return;
+      state.drafts = state.drafts.filter((p) => p.id !== post.id);
+      saveDrafts();
+      renderAdmin();
+    });
   });
 }
 
@@ -258,7 +248,7 @@ function renderForm(post = null) {
   const v = post || { title: '', date: todayIso(), tags: [], summary: '', content: '' };
 
   app.innerHTML = `
-    <a href="#/" class="back-link">← Tornar</a>
+    <a href="#/" class="back-link">← Tornar a l'administració</a>
     <form class="form" id="post-form">
       <h1>${isEdit ? 'Editar entrada' : 'Nova entrada'}</h1>
 
@@ -267,7 +257,7 @@ function renderForm(post = null) {
         <input id="title" name="title" required maxlength="120" value="${escapeHtml(v.title)}" placeholder="Per exemple: Primer dia amb Docker">
       </div>
 
-      <div class="row">
+      <div class="row-fields">
         <div class="field">
           <label for="date">Data</label>
           <input id="date" name="date" type="date" required value="${escapeHtml(v.date)}">
@@ -292,8 +282,8 @@ function renderForm(post = null) {
 
       <div class="form-actions">
         <span class="error" id="form-error"></span>
-        <a class="btn" href="${isEdit ? `#/post/${encodeURIComponent(post.id)}` : '#/'}">Cancel·lar</a>
-        <button type="submit" class="btn btn-primary">${isEdit ? 'Desar canvis' : 'Publicar'}</button>
+        <a class="btn" href="#/">Cancel·lar</a>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Desar canvis' : 'Crear entrada'}</button>
       </div>
     </form>
   `;
@@ -317,62 +307,25 @@ function renderForm(post = null) {
     };
 
     if (isEdit) {
-      state.posts = state.posts.map((p) => (p.id === entry.id ? entry : p));
+      state.drafts = state.drafts.map((p) => (p.id === entry.id ? entry : p));
     } else {
-      state.posts.push(entry);
+      state.drafts.push(entry);
     }
-    savePosts();
-    location.hash = `#/post/${encodeURIComponent(entry.id)}`;
+    saveDrafts();
+    go('#/');
   });
 }
 
-/* ---------- Router ---------- */
-
-function route() {
-  const path = location.hash.replace(/^#/, '') || '/';
-  const [section, rawId] = path.split('/').filter(Boolean);
-  const id = rawId ? decodeURIComponent(rawId) : null;
-
-  window.scrollTo(0, 0);
-
-  if (section === 'new') {
-    renderForm();
-  } else if (section === 'edit') {
-    const post = state.posts.find((p) => p.id === id);
-    post ? renderForm(post) : (location.hash = '#/');
-  } else if (section === 'post') {
-    renderPost(id);
-  } else {
-    renderList();
-  }
-}
-
-/* ---------- Exportar / importar ---------- */
-
-function exportPosts() {
-  const blob = new Blob([JSON.stringify(sortPosts(state.posts), null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'posts.json';
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function importPosts(file) {
+function importDrafts(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const incoming = JSON.parse(reader.result);
-      if (!Array.isArray(incoming)) throw new Error('format');
-      const byId = new Map(state.posts.map((p) => [p.id, p]));
-      incoming.forEach((p) => {
-        if (p && p.id && p.title) byId.set(p.id, { tags: [], summary: '', content: '', ...p });
-      });
-      state.posts = [...byId.values()];
-      savePosts();
-      route();
-      alert(`Importació correcta: ${incoming.length} entrades.`);
+      if (!Array.isArray(incoming) || !incoming.every((p) => p && p.id && p.title)) throw new Error('format');
+      if (!confirm(`Importar ${incoming.length} entrades substituirà la còpia de treball actual. Continuar?`)) return;
+      state.drafts = incoming.map((p) => ({ tags: [], summary: '', content: '', date: todayIso(), ...p }));
+      saveDrafts();
+      renderAdmin();
     } catch {
       alert('El fitxer no és vàlid. Ha de ser un posts.json exportat des d\'aquest blog.');
     }
@@ -380,15 +333,35 @@ function importPosts(file) {
   reader.readAsText(file);
 }
 
+/* ---------- Router ---------- */
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [first, second] = parts;
+
+  window.scrollTo(0, 0);
+
+  if (IS_ADMIN) {
+    if (first === 'new') return renderForm(null);
+    if (first === 'edit') {
+      const post = state.drafts.find((p) => p.id === second);
+      return post ? renderForm(post) : go('#/');
+    }
+    return renderAdmin();
+  }
+
+  if (first === 'post') return renderPost(second);
+  renderList();
+}
+
 /* ---------- Inici ---------- */
 
-document.getElementById('year').textContent = new Date().getFullYear();
-document.getElementById('export-btn').addEventListener('click', exportPosts);
-document.getElementById('import-input').addEventListener('change', (e) => {
-  if (e.target.files[0]) importPosts(e.target.files[0]);
-  e.target.value = '';
-});
+async function init() {
+  document.getElementById('year').textContent = new Date().getFullYear();
+  await loadPublished();
+  if (IS_ADMIN) loadDrafts();
+  window.addEventListener('hashchange', route);
+  route();
+}
 
-window.addEventListener('hashchange', route);
-initPosts();
-route();
+init();

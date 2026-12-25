@@ -1,0 +1,42 @@
+[
+  {
+    "id": "benvinguda",
+    "title": "Benvinguts al meu diari",
+    "date": "2026-12-25",
+    "tags": ["general"],
+    "summary": "Aquí aniré explicant el projecte, els dubtes i els aprenentatges del curs.",
+    "content": "Aquest blog és el diari del meu projecte durant el curs. Hi penjaré cada avenç, els problemes que vagi trobant i com els resolc.\n\n## Com funciona\n\n- Les entrades publicades es llegeixen des de `posts.json`.\n- Per escriure, ves a l'àrea d'administració i crea, edita o esborra entrades.\n- Quan estiguin bé, exporta `posts.json` i puja'l al repositori.\n\n```js\nconsole.log(\"Road to MyIT, let's go!\");\n```\n"
+  },
+  {
+    "id": "exemple-1",
+    "title": "Lorem ipsum dolor sit amet",
+    "date": "2026-12-20",
+    "tags": ["docker", "linux"],
+    "summary": "Consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
+    "content": "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.\n\n## Duis aute irure dolor\n\n- Reprehenderit in voluptate velit esse cillum dolore.\n- Excepteur sint occaecat cupidatat non proident.\n- Sunt in culpa qui officia deserunt mollit anim.\n\nNemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet.\n\n```bash\ndocker run -it --rm ubuntu:24.04 bash\n```\n\nTotam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo."
+  },
+  {
+    "id": "exemple-2",
+    "title": "Sed ut perspiciatis unde omnis",
+    "date": "2026-12-11",
+    "tags": ["xarxes"],
+    "summary": "Iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam.",
+    "content": "Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.\n\n### Nemo enim ipsam\n\nNemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit. Consectetur, adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem.\n\n- Ut enim ad minima veniam, quis nostrum exercitationem.\n- Quis autem vel eum iure reprehenderit qui in ea voluptate.\n- At vero eos et accusamus et iusto odio dignissimos ducimus.\n\nMés referències a [lorem ipsum](https://www.lipsum.com/) per si cal un enllaç d'exemple."
+  },
+  {
+    "id": "exemple-3",
+    "title": "Nemo enim ipsam voluptatem",
+    "date": "2026-11-28",
+    "tags": ["javascript", "projecte"],
+    "summary": "Quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores.",
+    "content": "Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. **Neque porro quisquam** est, qui dolorem ipsum quia dolor sit amet.\n\nLorem ipsum dolor sit amet, *consectetur adipiscing elit*, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Utilitza `const` per a les variables que no canvien.\n\n```js\nconst posts = [\"lorem\", \"ipsum\", \"dolor\"];\nposts.forEach((p) => console.log(p));\n```\n\nUt enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat."
+  },
+  {
+    "id": "exemple-4",
+    "title": "At vero eos et accusamus",
+    "date": "2026-11-14",
+    "tags": ["general"],
+    "summary": "Et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti.",
+    "content": "At vero eos et accusamus et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non provident.\n\n## Similique sunt in culpa\n\nSimilique sunt in culpa qui officia deserunt mollitia animi, id est laborum et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio.\n\n- Nam libero tempore, cum soluta nobis est eligendi.\n- Optio cumque nihil impedit quo minus id quod maxime placeat.\n\nTemporibus autem quibusdam et aut officiis debitis aut rerum necessitatibus saepe eveniet ut et voluptates repudiandae sint et molestiae non recusandae."
+  }
+]
