@@ -351,7 +351,30 @@ function route() {
   }
 
   if (first === 'post') return renderPost(second);
+  if (first === 'sobre') return renderAbout();
   renderList();
+}
+
+/* ---------- Pàgina «Sobre mi» (lector) ---------- */
+
+async function renderAbout() {
+  app.innerHTML = `
+    <a href="#/" class="back-link">← Totes les entrades</a>
+    <article class="post">
+      <h1>Sobre mi</h1>
+      <div class="post-body" id="about-body"><p class="loading">Carregant…</p></div>
+    </article>
+  `;
+
+  const body = document.getElementById('about-body');
+  try {
+    const res = await fetch('about.md', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (body) body.innerHTML = renderMarkdown(text);
+  } catch {
+    if (body) body.innerHTML = '<p>No s\'ha pogut carregar la pàgina.</p>';
+  }
 }
 
 /* ---------- Inici ---------- */
