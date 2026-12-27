@@ -1,3 +1,4 @@
+import { ServiceUnavailableError } from './shared/domain/errors.js';
 import { SupabaseHttp } from './shared/infrastructure/supabase-http.js';
 import { DataApi } from './shared/infrastructure/data-api.js';
 import { SupabasePostRepository } from './blog/infrastructure/supabase-post-repository.js';
@@ -8,16 +9,39 @@ import { SupabaseIdentityProvider } from './identity/infrastructure/supabase-ide
 import { SupabaseLoginThrottle } from './identity/infrastructure/supabase-login-throttle.js';
 import { ManageSession } from './identity/application/manage-session.js';
 
-const REQUIRED = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'];
+const CHECKS = {
+  SUPABASE_URL: (v) => /^https:\/\/[a-z0-9.-]+\/?$|^http:\/\/localhost(:\d+)?\/?$/.test(v),
+  // La clau secreta aquí se saltaria l'RLS a totes les lectures.
+  SUPABASE_PUBLISHABLE_KEY: (v) => !v.startsWith('sb_secret_'),
+  SUPABASE_SECRET_KEY: (v) => !v.startsWith('sb_publishable_'),
+};
+
+/* Diu el nom de la variable que falla, mai el valor: així es pot diagnosticar des de fora sense filtrar res. */
+function readConfig(env) {
+  const config = {};
+  const problems = [];
+  for (const [name, isValid] of Object.entries(CHECKS)) {
+    const value = env[name];
+    if (value === undefined || value === null || value === '') problems.push(`${name} (falta)`);
+    else if (typeof value !== 'string') problems.push(`${name} (no és un secret de text)`);
+    else if (!isValid(value.trim())) problems.push(`${name} (valor incorrecte)`);
+    else config[name] = value.trim();
+  }
+  if (problems.length) {
+    const message = `Configuració del servidor incompleta: ${problems.join(', ')}.`;
+    console.error(message);
+    throw new ServiceUnavailableError(message);
+  }
+  return config;
+}
 
 /* Arrel de composició: l'únic lloc on es connecten ports i adaptadors. */
 export function buildContainer(env, { fetch } = {}) {
-  const missing = REQUIRED.filter((name) => !env[name]);
-  if (missing.length) throw new Error(`Falten variables d'entorn: ${missing.join(', ')}`);
+  const config = readConfig(env);
 
-  const publicHttp = new SupabaseHttp({ url: env.SUPABASE_URL, key: env.SUPABASE_PUBLISHABLE_KEY, fetch });
+  const publicHttp = new SupabaseHttp({ url: config.SUPABASE_URL, key: config.SUPABASE_PUBLISHABLE_KEY, fetch });
   // La clau secreta se salta l'RLS. Només la fa servir el límit d'intents, mai el contingut.
-  const secretHttp = new SupabaseHttp({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, fetch });
+  const secretHttp = new SupabaseHttp({ url: config.SUPABASE_URL, key: config.SUPABASE_SECRET_KEY, fetch });
 
   const repositories = (accessToken) => {
     const db = new DataApi(publicHttp, accessToken);
@@ -33,7 +57,7 @@ export function buildContainer(env, { fetch } = {}) {
     }),
     sessions: new ManageSession({
       identity: new SupabaseIdentityProvider(publicHttp),
-      throttle: new SupabaseLoginThrottle({ db: new DataApi(secretHttp), secret: env.SUPABASE_SECRET_KEY }),
+      throttle: new SupabaseLoginThrottle({ db: new DataApi(secretHttp), secret: config.SUPABASE_SECRET_KEY }),
     }),
   };
 }

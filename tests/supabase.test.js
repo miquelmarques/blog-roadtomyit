@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { handleApi } from '../src/http/api.js';
 import { buildContainer } from '../src/container.js';
 import { ServiceUnavailableError, UnauthenticatedError } from '../src/shared/domain/errors.js';
 
@@ -50,6 +51,17 @@ test('si Supabase cau, el login falla tancat i la sessió no es dona per bona', 
   await assert.rejects(container.sessions.resume({ accessToken: 'a', refreshToken: 'r' }), ServiceUnavailableError);
 });
 
-test('avisa si falta configuració', () => {
-  assert.throws(() => buildContainer({}), /SUPABASE_URL/);
+test('la configuració incorrecta diu el nom de la variable, mai el valor', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const bad = { SUPABASE_URL: 'valor-privat', SUPABASE_PUBLISHABLE_KEY: 'sb_secret_privat', SUPABASE_SECRET_KEY: {} };
+  const res = await handleApi(new Request('https://blog.test/api/posts'), () => buildContainer(bad));
+  assert.equal(res.status, 503);
+  const text = await res.text();
+  assert.match(text, /SUPABASE_URL \(valor.*SUPABASE_PUBLISHABLE_KEY \(valor.*SUPABASE_SECRET_KEY \(no és/);
+  assert.ok(!text.includes('privat'));
+  assert.throws(() => buildContainer({}), /SUPABASE_URL \(falta\)/);
+});
+
+test('els espais copiats per error al voltant dels valors no molesten', () => {
+  assert.doesNotThrow(() => buildContainer({ ...env, SUPABASE_URL: ' https://p.supabase.co\n' }));
 });
