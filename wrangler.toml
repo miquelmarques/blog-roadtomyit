@@ -2,6 +2,8 @@
 name = "blog"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
+# Les variables es gestionen al portal de Cloudflare: un desplegament no les ha d'esborrar.
+keep_vars = true
 
 [assets]
 directory = "public"
