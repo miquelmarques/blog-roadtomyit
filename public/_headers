@@ -6,6 +6,6 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 
-/admin.html
+/admin
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store

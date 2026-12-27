@@ -2,3 +2,7 @@ node_modules/
 .DS_Store
 *.log
 .htpasswd*
+.dev.vars
+.env
+.env.*
+.wrangler/

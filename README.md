@@ -1,60 +1,102 @@
 # Road to MyIT · Blog
 
-Blog estàtic (HTML, CSS i JavaScript sense dependències) per anar explicant el meu projecte durant el curs.
+Blog per anar explicant el meu projecte durant el curs. El contingut viu a Supabase i se serveix amb una API REST que corre a Cloudflare Pages Functions. El frontend és HTML, CSS i JavaScript sense dependències.
 
-## Pàgines
+- **`/`**: lector públic, amb cerca i filtre per etiquetes.
+- **`/admin`**: administració amb login propi. Crea, edita i esborra entrades (esborrany o publicada) i edita «Sobre mi».
 
-- **`index.html`**: lector públic. Mostra les entrades publicades de `posts.json`, amb cerca i filtre per etiquetes.
-- **`admin.html`**: administració. Crea, edita i esborra entrades. No té protecció pròpia: cal protegir-la al servidor.
+## Posada en marxa
 
-## Com s'utilitza
+### 1. Base de dades
 
-1. Obre `admin.html` (o fes servir un servidor local, per exemple `python3 -m http.server`).
-2. Crea, edita o esborra entrades. Els canvis es guarden al navegador.
-3. Quan estiguin bé, fes **Exportar posts.json** i substitueix el `posts.json` del repositori.
-4. Fes commit i push: els lectors veuran els canvis a `index.html`.
+Al projecte `blog-roadtomyit` de Supabase, obre **SQL Editor** i executa en aquest ordre:
 
-Per portar la còpia de treball a un altre navegador, fes **Exportar** i després **Importar**. **Restablir des de posts.json** descarta els canvis locals i torna al contingut publicat.
+1. `supabase/migrations/20261227162144_blog.sql` (taules, permisos i RLS)
+2. `supabase/seed.sql` (les entrades i la pàgina «Sobre mi» que hi havia fins ara)
 
-## Protegir l'administració amb nginx
+### 2. Usuari administrador
 
-`admin.html` s'ha de protegir al servidor perquè el navegador no pot amagar res de forma segura. Exemple amb Basic Auth (cal HTTPS):
+1. A **Authentication → Users → Add user**, crea el teu usuari amb una contrasenya llarga i única.
+2. Dona-li el rol des del SQL Editor:
+
+   ```sql
+   update auth.users
+      set raw_app_meta_data = coalesce(raw_app_meta_data, '{}') || '{"role": "admin"}'
+    where email = 'el-teu-correu';
+   ```
+
+3. A la configuració d'**Authentication**, desactiva el registre de nous usuaris. El blog no el necessita.
+
+### 3. En local
+
+Cal Node 22 o superior.
 
 ```bash
-sudo apt install apache2-utils
-sudo htpasswd -c /etc/nginx/.htpasswd-blog elteunom
-sudo chown root:www-data /etc/nginx/.htpasswd-blog
-sudo chmod 640 /etc/nginx/.htpasswd-blog
+npm install
+cp .dev.vars.example .dev.vars   # i omple'l amb les claus de Supabase
+npm run dev
+npm test
 ```
 
-```nginx
-location = /admin.html {
-    auth_basic "Administració";
-    auth_basic_user_file /etc/nginx/.htpasswd-blog;
-}
+### 4. Cloudflare Pages
+
+1. El directori de sortida ha de ser `public` (ja consta a `wrangler.toml`). No publiquis l'arrel del repositori: el codi del servidor quedaria accessible.
+2. `name` a `wrangler.toml` ha de coincidir amb el nom del projecte de Pages.
+3. A **Settings → Variables and Secrets**, afegeix com a **Secret**, a producció i a previsualització:
+
+| Nom | Valor |
+| --- | --- |
+| `SUPABASE_URL` | `https://<project-ref>.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | clau `sb_publishable_…` |
+| `SUPABASE_SECRET_KEY` | clau `sb_secret_…`. Només la fa servir el límit d'intents de login. |
+
+GitHub Pages o un nginx amb fitxers estàtics no serveixen: no poden executar l'API.
+
+## API REST
+
+| Mètode | Ruta | Accés | |
+| --- | --- | --- | --- |
+| GET | `/api/posts` | públic | Entrades publicades |
+| GET | `/api/posts/:id` | públic | Una entrada publicada |
+| POST | `/api/posts` | admin | Crea una entrada |
+| PUT | `/api/posts/:id` | admin | Substitueix una entrada |
+| DELETE | `/api/posts/:id` | admin | Esborra una entrada |
+| GET | `/api/admin/posts` | admin | Totes, amb esborranys |
+| GET | `/api/admin/posts/:id` | admin | Una entrada, també si és esborrany |
+| GET | `/api/pages/:slug` | públic | Una pàgina (`sobre`) |
+| PUT | `/api/pages/:slug` | admin | Edita una pàgina |
+| POST | `/api/session` | públic | Login: `{ email, password }` |
+| GET | `/api/session` | admin | Sessió actual |
+| DELETE | `/api/session` | públic | Logout |
+
+Una entrada té `title`, `date` (`AAAA-MM-DD`), `tags`, `summary`, `content` i `status` (`draft` o `published`). Els errors arriben com a `{ "error": "missatge" }`. Les escriptures exigeixen la capçalera `Origin` del mateix lloc.
+
+## Arquitectura
+
+Hexagonal amb DDD i dos contextos: **blog** i **identity**. Les dependències van sempre cap al domini.
+
+```
+public/                 frontend (l'únic que es publica)
+functions/api/          entrada de Cloudflare Pages
+src/
+├── container.js        composició: connecta ports i adaptadors
+├── http/               adaptador d'entrada (rutes, cookies, errors → codis HTTP)
+├── blog/
+│   ├── domain/         Post, Page i els ports dels repositoris
+│   ├── application/    ReadBlog (públic) i ManageBlog (exigeix administrador)
+│   └── infrastructure/ repositoris sobre la Data API de Supabase
+├── identity/
+│   ├── domain/         AdminSession i els ports
+│   ├── application/    ManageSession (login, renovació, logout)
+│   └── infrastructure/ Supabase Auth i límit d'intents
+└── shared/             errors, validació de text i client HTTP
+supabase/               migració i contingut inicial
+tests/
 ```
 
-El fitxer `.htpasswd` no ha d'estar al repositori.
+## Seguretat
 
-## Estructura
-
-```
-blog-roadtomyit/
-├── index.html      (lector públic)
-├── admin.html      (administració)
-├── css/
-│   └── style.css
-├── js/
-│   ├── app.js      (lògica de les dues pàgines)
-│   └── markdown.js (utilitats i Markdown lleuger)
-├── posts.json      (contingut publicat)
-└── README.md
-```
-
-## Publicar a GitHub Pages
-
-GitHub Pages no pot aplicar Basic Auth, així que `admin.html` quedaria públic en aquest cas. Per protegir-lo, cal un servidor propi amb nginx.
-
-1. Puja el repositori a GitHub.
-2. A **Settings → Pages**, selecciona la branca `main` i l'arrel (`/`).
-3. El blog quedarà disponible a `https://<usuari>.github.io/blog-roadtomyit/`.
+- Els tokens van en cookies `HttpOnly`, `Secure`, `SameSite=Strict`. El JavaScript de la pàgina no els veu.
+- Cada petició privada valida la sessió contra Supabase Auth i exigeix `app_metadata.role = 'admin'`.
+- L'RLS repeteix la comprovació a la base de dades: encara que l'API fallés, ningú més pot escriure ni veure esborranys.
+- 10 intents de login per xarxa cada 15 minuts, comptats a la base de dades.

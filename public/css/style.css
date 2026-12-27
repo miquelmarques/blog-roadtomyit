@@ -33,6 +33,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; }
 
 body {
@@ -57,7 +58,7 @@ body {
   padding: 0 24px;
 }
 
-main { flex: 1; padding-top: 48px; padding-bottom: 80px; width: 100%; }
+main.container { flex: 1; padding-top: 48px; padding-bottom: 80px; width: 100%; }
 
 a { color: var(--ink); text-decoration: none; }
 a:hover { color: var(--accent); }
@@ -291,14 +292,14 @@ em { font-style: italic; color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 24px; }
 .field label { font-family: var(--mono); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-soft); }
 .field small { color: var(--muted); font-size: 0.85rem; }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   font: inherit;
   padding: 12px 14px;
   border: 2px solid var(--line);
   background: transparent;
   color: var(--ink);
 }
-.field input:focus, .field textarea:focus { outline: none; background: var(--paper-2); }
+.field input:focus, .field textarea:focus, .field select:focus { outline: none; background: var(--paper-2); }
 .field textarea { min-height: 340px; resize: vertical; font-family: var(--mono); font-size: 0.9rem; line-height: 1.6; }
 .row-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .form-actions { display: flex; gap: 12px; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin-top: 8px; }
