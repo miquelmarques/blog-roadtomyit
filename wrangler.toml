@@ -1,4 +1,11 @@
-# Projecte de Cloudflare Pages. Només es publica public/; src/ i supabase/ no surten mai com a fitxers.
+# Worker de Cloudflare amb fitxers estàtics. Només es publica public/; src/ i supabase/ no surten mai com a fitxers.
 name = "blog"
-pages_build_output_dir = "public"
+main = "src/worker.js"
 compatibility_date = "2026-12-01"
+
+[assets]
+directory = "public"
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true

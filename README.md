@@ -1,6 +1,6 @@
 # Road to MyIT · Blog
 
-Blog per anar explicant el meu projecte durant el curs. El contingut viu a Supabase i se serveix amb una API REST que corre a Cloudflare Pages Functions. El frontend és HTML, CSS i JavaScript sense dependències.
+Blog per anar explicant el meu projecte durant el curs. El contingut viu a Supabase i se serveix amb una API REST que corre en un Worker de Cloudflare. El frontend és HTML, CSS i JavaScript sense dependències.
 
 - **`/`**: lector públic, amb cerca i filtre per etiquetes.
 - **`/admin`**: administració amb login propi. Crea, edita i esborra entrades (esborrany o publicada) i edita «Sobre mi».
@@ -38,11 +38,11 @@ npm run dev
 npm test
 ```
 
-### 4. Cloudflare Pages
+### 4. Cloudflare Workers
 
-1. El directori de sortida ha de ser `public` (ja consta a `wrangler.toml`). No publiquis l'arrel del repositori: el codi del servidor quedaria accessible.
-2. `name` a `wrangler.toml` ha de coincidir amb el nom del projecte de Pages.
-3. A **Settings → Variables and Secrets**, afegeix com a **Secret**, a producció i a previsualització:
+El projecte és un Worker que es diu `blog`, connectat al repositori. A **Settings → Builds**: comanda de compilació buida i comanda de desplegament `npx wrangler deploy`.
+
+A **Settings → Variables and Secrets** (les d'execució, no les de *Build*), afegeix com a **Secret**:
 
 | Nom | Valor |
 | --- | --- |
@@ -77,8 +77,8 @@ Hexagonal amb DDD i dos contextos: **blog** i **identity**. Les dependències va
 
 ```
 public/                 frontend (l'únic que es publica)
-functions/api/          entrada de Cloudflare Pages
 src/
+├── worker.js           entrada de Cloudflare
 ├── container.js        composició: connecta ports i adaptadors
 ├── http/               adaptador d'entrada (rutes, cookies, errors → codis HTTP)
 ├── blog/
