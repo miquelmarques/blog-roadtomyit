@@ -1,9 +1,10 @@
 /* Client de l'API REST. La sessió va en una cookie HttpOnly: aquest codi no veu mai cap token. */
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, fromApi = false) {
     super(message);
     this.status = status;
+    this.fromApi = fromApi; // false: ha respost la xarxa, Access o el WAF
   }
 }
 
@@ -12,7 +13,11 @@ async function request(method, path, body) {
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      // Amb aquesta capçalera, Cloudflare Access respon 401 en lloc de redirigir quan la seva sessió caduca.
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -20,7 +25,11 @@ async function request(method, path, body) {
   }
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
-  if (!res.ok || data === null) throw new ApiError(res.status, data?.error ?? 'El servidor ha respost amb un error.');
+  if (res.status === 401 && !data?.error) {
+    // No és un 401 de l'API: l'ha respost Access. Amb estat 0 no es confon amb la sessió del blog.
+    throw new ApiError(0, 'La sessió de Cloudflare Access ha caducat. Obre /admin en una altra pestanya per renovar-la i torna-ho a provar.');
+  }
+  if (!res.ok || data === null) throw new ApiError(res.status, data?.error ?? 'El servidor ha respost amb un error.', Boolean(data?.error));
   return data;
 }
 

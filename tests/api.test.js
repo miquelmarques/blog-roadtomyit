@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleApi } from '../src/http/api.js';
+import { edgeCache, rateLimits } from '../src/http/cloudflare.js';
 import { ReadBlog } from '../src/blog/application/read-blog.js';
 import { ManageBlog } from '../src/blog/application/manage-blog.js';
 import { ManageSession } from '../src/identity/application/manage-session.js';
@@ -11,7 +12,7 @@ const ORIGIN = 'https://blog.test';
 const ENTRY = { title: 'Nova', date: '2026-12-27', tags: ['a'], summary: '', content: 'x', status: 'draft' };
 
 /* Aplicació real amb adaptadors en memòria. */
-function setup() {
+function setup(services) {
   const posts = new Map([
     ['pub', new Post({ ...ENTRY, id: 'pub', status: 'published' })],
     ['esb', new Post({ ...ENTRY, id: 'esb' })],
@@ -72,7 +73,7 @@ function setup() {
         ...headers,
       },
       body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
-    }), () => container);
+    }), () => container, services);
   };
   return { call, posts, signedOut };
 }
@@ -90,8 +91,8 @@ test('cap ruta privada respon sense sessió d\'administrador', async () => {
   const { call, posts } = setup();
   const routes = [
     ['GET', '/api/session'], ['GET', '/api/admin/posts'], ['GET', '/api/admin/posts/esb'], ['HEAD', '/api/admin/posts'],
-    ['POST', '/api/posts', ENTRY], ['PUT', '/api/posts/pub', ENTRY], ['DELETE', '/api/posts/pub'],
-    ['PUT', '/api/pages/sobre', { title: 'x', content: 'x' }], ['GET', '/api/admin/posts/'],
+    ['POST', '/api/admin/posts', ENTRY], ['PUT', '/api/admin/posts/pub', ENTRY], ['DELETE', '/api/admin/posts/pub'],
+    ['PUT', '/api/admin/pages/sobre', { title: 'x', content: 'x' }], ['GET', '/api/admin/posts/'],
   ];
   for (const [method, path, body] of routes) {
     assert.equal((await call(method, path, { body })).status, 401, `${method} ${path}`);
@@ -149,30 +150,47 @@ test('logout revoca la sessió, també amb el token caducat', async () => {
   assert.ok(res.headers.getSetCookie().every((c) => c.includes('Max-Age=0')));
 });
 
+test('sortir esborra les cookies encara que s\'hagi superat el límit', async () => {
+  for (const blocked of ['api', 'auth']) {
+    const { call } = setup({ allow: async (name) => name !== blocked });
+    const res = await call('DELETE', '/api/session', ADMIN);
+    assert.equal(res.status, 429);
+    assert.equal(res.headers.getSetCookie().filter((c) => c.includes('Max-Age=0')).length, 2);
+    assert.deepEqual((await call('DELETE', '/api/session', { ...ADMIN, origin: 'https://dolent.test' })).headers.getSetCookie(), []);
+  }
+});
+
+test('les rutes públiques només són de lectura', async () => {
+  const { call } = setup();
+  for (const [method, path] of [['POST', '/api/posts'], ['PUT', '/api/posts/pub'], ['DELETE', '/api/posts/pub'], ['PUT', '/api/pages/sobre']]) {
+    assert.equal((await call(method, path, { ...ADMIN, body: ENTRY })).status, 405, `${method} ${path}`);
+  }
+});
+
 test('CSRF: les escriptures des d\'un altre origen es rebutgen', async () => {
   const { call, posts } = setup();
   for (const origin of ['https://dolent.test', 'null', null]) {
-    assert.equal((await call('DELETE', '/api/posts/pub', { ...ADMIN, origin })).status, 403);
+    assert.equal((await call('DELETE', '/api/admin/posts/pub', { ...ADMIN, origin })).status, 403);
   }
   assert.ok(posts.has('pub'));
 });
 
 test('cicle complet: crear, editar i esborrar', async () => {
   const { call, posts } = setup();
-  const created = await call('POST', '/api/posts', { ...ADMIN, body: { ...ENTRY, id: 'pub' } });
+  const created = await call('POST', '/api/admin/posts', { ...ADMIN, body: { ...ENTRY, id: 'pub' } });
   assert.equal(created.status, 201);
   assert.equal((await created.json()).id, 'nou-id'); // l'id del client s'ignora
-  assert.equal((await call('PUT', '/api/posts/nou-id', { ...ADMIN, body: { ...ENTRY, id: 'pub', title: 'Canvi' } })).status, 200);
+  assert.equal((await call('PUT', '/api/admin/posts/nou-id', { ...ADMIN, body: { ...ENTRY, id: 'pub', title: 'Canvi' } })).status, 200);
   assert.equal(posts.get('nou-id').title, 'Canvi');
   assert.equal(posts.get('pub').title, 'Nova');
-  assert.equal((await call('DELETE', '/api/posts/nou-id', ADMIN)).status, 204);
-  assert.equal((await call('DELETE', '/api/posts/nou-id', ADMIN)).status, 404);
-  assert.equal((await call('PUT', '/api/pages/sobre', { ...ADMIN, body: { title: 'Jo', content: '' } })).status, 200);
+  assert.equal((await call('DELETE', '/api/admin/posts/nou-id', ADMIN)).status, 204);
+  assert.equal((await call('DELETE', '/api/admin/posts/nou-id', ADMIN)).status, 404);
+  assert.equal((await call('PUT', '/api/admin/pages/sobre', { ...ADMIN, body: { title: 'Jo', content: '' } })).status, 200);
 });
 
 test('peticions mal formades', async () => {
   const { call } = setup();
-  const post = (body, headers) => call('POST', '/api/posts', { ...ADMIN, body, headers });
+  const post = (body, headers) => call('POST', '/api/admin/posts', { ...ADMIN, body, headers });
   assert.equal((await post('{')).status, 400);
   assert.equal((await post('[]')).status, 400);
   assert.equal((await post('null')).status, 400);
@@ -189,4 +207,76 @@ test('els errors interns no filtren detalls', async (t) => {
   const res = await handleApi(new Request(`${ORIGIN}/api/posts`), () => { throw new Error('clau secreta'); });
   assert.equal(res.status, 500);
   assert.deepEqual(await res.json(), { error: 'Error intern.' });
+});
+
+/* Cache API en memòria. */
+function memoryCache() {
+  const store = new Map();
+  return {
+    store,
+    match: async (key) => store.get(key)?.clone(),
+    put: async (key, res) => { store.set(key, res); },
+    delete: async (key) => store.delete(key),
+  };
+}
+
+test('la memòria cau ignora la query, es buida en escriure i no guarda res privat', async () => {
+  const memory = memoryCache();
+  const { call, posts } = setup({ cache: edgeCache(memory) });
+  const first = await (await call('GET', '/api/posts')).json();
+  posts.delete('pub'); // canvi per fora de l'API: la resposta guardada es manté
+  assert.deepEqual(await (await call('GET', '/api/posts/?x=1')).json(), first);
+
+  await call('GET', '/api/admin/posts', ADMIN);
+  await call('GET', '/api/session', ADMIN);
+  await call('GET', '/api/posts/esb');
+  assert.deepEqual([...memory.store.keys()], [`${ORIGIN}/api/posts`]);
+
+  await call('PUT', '/api/admin/posts/esb', { ...ADMIN, body: { ...ENTRY, status: 'published' } });
+  assert.deepEqual((await (await call('GET', '/api/posts')).json()).map((p) => p.id), ['esb']);
+  await call('GET', '/api/posts/esb');
+  await call('PUT', '/api/admin/posts/esb', { ...ADMIN, body: ENTRY });
+  assert.equal((await call('GET', '/api/posts/esb')).status, 404);
+});
+
+test('les rutes d\'identitat tenen un límit propi, per xarxa', async () => {
+  const keys = [];
+  const limit = (name, success) => ({ limit: async ({ key }) => { keys.push(`${name} ${key}`); return { success }; } });
+  const { call } = setup({ allow: rateLimits({ API_LIMIT: limit('api', true), AUTH_LIMIT: limit('auth', false) }) });
+  const headers = { 'CF-Connecting-IP': '2001:db8:1:2::9' };
+  assert.equal((await call('GET', '/api/posts', { headers })).status, 200);
+  assert.deepEqual(keys, ['api 2001:db8:1:2']);
+  for (const [method, path] of [['POST', '/api/session'], ['DELETE', '/api/session'], ['GET', '/api/admin/posts']]) {
+    const res = await call(method, path, { ...ADMIN, headers });
+    assert.equal(res.status, 429, `${method} ${path}`);
+    assert.equal(res.headers.get('Retry-After'), '60');
+  }
+});
+
+test('si els serveis de Cloudflare fallen, el blog continua responent', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const broken = async () => { throw new Error('caigut'); };
+  const { call } = setup({ allow: rateLimits({}), cache: edgeCache({ match: broken, put: broken, delete: broken }) });
+  assert.equal((await call('GET', '/api/posts')).status, 200);
+  assert.equal((await call('DELETE', '/api/admin/posts/pub', ADMIN)).status, 204);
+});
+
+test('el cos del login està limitat a 4 KB', async () => {
+  const { call } = setup();
+  const res = await call('POST', '/api/session', { body: { email: 'admin@x.cat', password: 'x'.repeat(5000) } });
+  assert.equal(res.status, 413);
+});
+
+test('una escriptura que falla també buida la memòria cau, i l\'editor de pàgines no la fa servir', async () => {
+  const memory = memoryCache();
+  const { call } = setup({ cache: edgeCache(memory) });
+  await call('GET', '/api/posts');
+  await call('GET', '/api/pages/sobre');
+  assert.equal((await call('DELETE', '/api/admin/posts/no-hi-es', ADMIN)).status, 404);
+  assert.deepEqual([...memory.store.keys()], [`${ORIGIN}/api/pages/sobre`]);
+
+  memory.store.set(`${ORIGIN}/api/pages/sobre`, Response.json({ title: 'Antic' }));
+  assert.equal((await (await call('GET', '/api/admin/pages/sobre', ADMIN)).json()).title, 'Sobre mi');
+  await call('PUT', '/api/admin/pages/sobre', { ...ADMIN, body: { title: 'Nou', content: '' } });
+  assert.equal((await (await call('GET', '/api/pages/sobre')).json()).title, 'Nou');
 });
