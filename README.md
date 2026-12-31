@@ -58,13 +58,14 @@ GitHub Pages o un nginx amb fitxers estàtics no serveixen: no poden executar l'
 | --- | --- | --- | --- |
 | GET | `/api/posts` | públic | Entrades publicades |
 | GET | `/api/posts/:id` | públic | Una entrada publicada |
-| POST | `/api/posts` | admin | Crea una entrada |
-| PUT | `/api/posts/:id` | admin | Substitueix una entrada |
-| DELETE | `/api/posts/:id` | admin | Esborra una entrada |
+| POST | `/api/admin/posts` | admin | Crea una entrada |
+| PUT | `/api/admin/posts/:id` | admin | Substitueix una entrada |
+| DELETE | `/api/admin/posts/:id` | admin | Esborra una entrada |
 | GET | `/api/admin/posts` | admin | Totes, amb esborranys |
 | GET | `/api/admin/posts/:id` | admin | Una entrada, també si és esborrany |
 | GET | `/api/pages/:slug` | públic | Una pàgina (`sobre`) |
-| PUT | `/api/pages/:slug` | admin | Edita una pàgina |
+| GET | `/api/admin/pages/:slug` | admin | Una pàgina, sense memòria cau |
+| PUT | `/api/admin/pages/:slug` | admin | Edita una pàgina |
 | POST | `/api/session` | públic | Login: `{ email, password }` |
 | GET | `/api/session` | admin | Sessió actual |
 | DELETE | `/api/session` | públic | Logout |
@@ -100,3 +101,5 @@ tests/
 - Cada petició privada valida la sessió contra Supabase Auth i exigeix `app_metadata.role = 'admin'`.
 - L'RLS repeteix la comprovació a la base de dades: encara que l'API fallés, ningú més pot escriure ni veure esborranys.
 - 10 intents de login per xarxa cada 15 minuts, comptats a la base de dades.
+- L'API admet 300 peticions per minut i xarxa; login i administració, 30.
+- Les lectures públiques es guarden 60 segons a la memòria cau de Cloudflare. Un canvi pot trigar això a veure's a tot arreu.

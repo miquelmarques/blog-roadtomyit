@@ -4,10 +4,27 @@ main = "src/worker.js"
 compatibility_date = "2026-12-01"
 # Les variables es gestionen al portal de Cloudflare: un desplegament no les ha d'esborrar.
 keep_vars = true
+# Sense això, cada desplegament torna a obrir blog.<compte>.workers.dev, que se salta l'Access i el WAF del domini.
+workers_dev = false
+preview_urls = false
 
 [assets]
 directory = "public"
 run_worker_first = ["/api/*"]
+not_found_handling = "404-page"
+
+# Una classe sencera pot sortir per la mateixa IP: el límit general és ample.
+# Límits per xarxa i centre de dades de Cloudflare. Són aproximats: frenen ràfegues, no substitueixen el WAF.
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1001"
+simple = { limit = 300, period = 60 }
+
+# Rutes que criden Supabase Auth (login, logout i administració).
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
 
 [observability]
 enabled = true

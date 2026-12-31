@@ -67,6 +67,11 @@ logoutBtn.addEventListener('click', async () => {
     await api.delete('/session');
     renderLogin();
   } catch (error) {
+    // Si no ha respost l'API (xarxa, Access o WAF), les cookies continuen aquí: no es pot dir que s'ha sortit.
+    if (!error.fromApi) {
+      alert(`No s'ha pogut tancar la sessió. ${error.message}`);
+      return;
+    }
     renderLogin(`S'ha tancat la sessió en aquest navegador, però no s'ha pogut confirmar al servidor. ${error.message}`);
   }
 });
@@ -125,7 +130,7 @@ async function showList(isCurrent) {
       if (!confirm(`Vols esborrar l'entrada "${post.title}"? No es pot desfer.`)) return;
       btn.disabled = true;
       try {
-        await api.delete(`/posts/${encodeURIComponent(post.id)}`);
+        await api.delete(`/admin/posts/${encodeURIComponent(post.id)}`);
       } catch (error) {
         alert(error.message);
       }
@@ -195,15 +200,14 @@ async function showPostForm(id, isCurrent) {
 
   onSubmit(document.getElementById('post-form'), async (data) => {
     const entry = { ...data, tags: parseTags(data.tags) };
-    if (isEdit) await api.put(`/posts/${encodeURIComponent(post.id)}`, entry);
-    else await api.post('/posts', entry);
+    if (isEdit) await api.put(`/admin/posts/${encodeURIComponent(post.id)}`, entry);
+    else await api.post('/admin/posts', entry);
     if (isCurrent()) go('#/');
   });
 }
 
 async function showPageForm(slug, isCurrent) {
-  await api.get('/session');
-  const page = await api.get(`/pages/${encodeURIComponent(slug)}`);
+  const page = await api.get(`/admin/pages/${encodeURIComponent(slug)}`);
   if (!isCurrent()) return;
   setLoggedIn(true);
   app.innerHTML = `
@@ -226,7 +230,7 @@ async function showPageForm(slug, isCurrent) {
     </form>
   `;
   onSubmit(document.getElementById('page-form'), async (data) => {
-    await api.put(`/pages/${encodeURIComponent(slug)}`, data);
+    await api.put(`/admin/pages/${encodeURIComponent(slug)}`, data);
     if (isCurrent()) go('#/');
   });
 }

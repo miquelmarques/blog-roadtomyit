@@ -7,26 +7,17 @@ import { escapeHtml, formatDate, renderMarkdown } from './markdown.js';
 const app = document.getElementById('app');
 const state = { posts: [], search: '', activeTag: null };
 
-function renderList() {
-  const posts = state.posts;
+/* Només els resultats: si es tornés a crear la caixa de cerca a cada tecla, es perdrien els accents i el cursor. */
+function renderResults() {
+  const { posts, activeTag } = state;
   const query = state.search.trim().toLowerCase();
-  const allTags = [...new Set(posts.flatMap((p) => p.tags || []))].sort();
+  const isFiltering = Boolean(query || activeTag);
 
   const filtered = posts.filter((p) => {
-    const matchesTag = !state.activeTag || p.tags.includes(state.activeTag);
+    const matchesTag = !activeTag || p.tags.includes(activeTag);
     const haystack = `${p.title} ${p.summary} ${p.content}`.toLowerCase();
     return matchesTag && (!query || haystack.includes(query));
   });
-
-  const isFiltering = Boolean(query || state.activeTag);
-  const tagChips = allTags.length
-    ? `<div class="tag-filters">
-        ${allTags.map((t) => `
-          <button type="button" class="tag-chip ${state.activeTag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
-            #${escapeHtml(t)}
-          </button>`).join('')}
-       </div>`
-    : '';
 
   const cards = filtered.map((p, i) => `
     <li class="row ${i === 0 && !isFiltering ? 'featured' : ''}">
@@ -43,6 +34,23 @@ function renderList() {
       </a>
     </li>`).join('');
 
+  document.getElementById('results').innerHTML = filtered.length
+    ? `<ul class="post-list">${cards}</ul>`
+    : `<div class="empty">${posts.length ? 'Cap entrada coincideix amb la cerca.' : 'Encara no hi ha entrades.'}</div>`;
+  app.querySelectorAll('[data-tag]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tag === activeTag);
+  });
+}
+
+function renderList() {
+  const { posts } = state;
+  const allTags = [...new Set(posts.flatMap((p) => p.tags))].sort();
+  const tagChips = allTags.length
+    ? `<div class="tag-filters">
+        ${allTags.map((t) => `<button type="button" class="tag-chip" data-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join('')}
+       </div>`
+    : '';
+
   app.innerHTML = `
     <section class="hero">
       <p class="eyebrow">Diari de curs · ${posts.length} ${posts.length === 1 ? 'entrada' : 'entrades'}</p>
@@ -52,24 +60,18 @@ function renderList() {
       <input type="search" class="search" id="search" placeholder="Cerca per títol, resum o contingut…" value="${escapeHtml(state.search)}">
       ${tagChips}
     </div>
-    ${filtered.length
-      ? `<ul class="post-list">${cards}</ul>`
-      : `<div class="empty">${posts.length ? 'Cap entrada coincideix amb la cerca.' : 'Encara no hi ha entrades.'}</div>`}
+    <div id="results"></div>
   `;
+  renderResults();
 
   document.getElementById('search').addEventListener('input', (e) => {
     state.search = e.target.value;
-    renderList();
-    const input = document.getElementById('search');
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    renderResults();
   });
-
   app.querySelectorAll('[data-tag]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const tag = btn.dataset.tag;
-      state.activeTag = state.activeTag === tag ? null : tag;
-      renderList();
+      state.activeTag = state.activeTag === btn.dataset.tag ? null : btn.dataset.tag;
+      renderResults();
     });
   });
 }
